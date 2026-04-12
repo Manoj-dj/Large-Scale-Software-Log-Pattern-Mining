@@ -1,7 +1,3 @@
-
-***
-
-```markdown
 # LogSense AI — Large-Scale Software Log Pattern Mining and Anomaly Detection
 
 A production-grade, real-time Big Data pipeline for detecting anomalies in
@@ -289,7 +285,4 @@ publicly available HDFS log dataset (Loghub).
 
 ---
 
-## Authors
 
-Developed as a Big Data course project at VIT Vellore.
-```
