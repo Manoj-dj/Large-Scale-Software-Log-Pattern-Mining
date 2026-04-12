@@ -420,29 +420,45 @@ def run_prefixspan_pipeline(spark: SparkSession | None = None) -> DataFrame:
 
     # Load all sequences + split by label for baseline building
     all_sequences_df = load_sequences(spark)
-    normal_sequences_df, anomaly_sequences_df = load_sequences_with_labels(spark)
+    normal_sequences_df, _ = load_sequences_with_labels(spark)
 
     # ── OOM guard ── (PrefixSpan is the most memory-intensive)
-    all_sequences_df = all_sequences_df.sample(fraction=0.1, seed=42).cache()
+    all_sequences_df    = all_sequences_df.sample(fraction=0.1, seed=42).cache()
     normal_sequences_df = normal_sequences_df.sample(fraction=0.1, seed=42).cache()
     logger.info("Sampled 10% for PrefixSpan to prevent OOM")
 
     # Run PrefixSpan on normal blocks only → build normal baseline
     logger.info("Mining patterns from NORMAL blocks (for baseline)...")
     normal_patterns_df = run_prefixspan(normal_sequences_df, label="normal")
+    normal_patterns_df.cache()
 
-    # Run PrefixSpan on all blocks → full pattern library
-    logger.info("Mining patterns from ALL blocks (full library)...")
-    all_patterns_df = run_prefixspan(all_sequences_df, label="all")
-
-    # Compute deviation scores for all blocks
+    # Compute deviation scores for all blocks using normal baseline
     block_scores_df = compute_block_seq_scores(
         all_sequences_df, normal_patterns_df, spark
     )
 
-    # Save
-    save_results(all_patterns_df, normal_patterns_df, block_scores_df)
+    # ── Save ──
+    # 1. Block scores → HDFS parquet (used by feature_builder.py)
+    block_scores_df.write.mode("overwrite").parquet(
+        f"{HDFS_SEQ_OUTPUT}/block_scores"
+    )
 
+    # 2. Top-1000 normal patterns → local CSV (used by dashboard only)
+    LOCAL_SEQ_OUTPUT.mkdir(parents=True, exist_ok=True)
+    (
+        normal_patterns_df
+        .orderBy(F.col("freq").desc())
+        .limit(1000)
+        .toPandas()
+        .to_csv(LOCAL_SEQ_OUTPUT / "normal_patterns_top1000.csv", index=False)
+    )
+
+    # 3. Block scores → local CSV (used by dashboard only)
+    block_scores_df.toPandas().to_csv(
+        LOCAL_SEQ_OUTPUT / "block_scores.csv", index=False
+    )
+
+    logger.success("PrefixSpan results saved.")
     return block_scores_df
 
 
